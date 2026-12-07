@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "name": "Attricat Example Extension",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Context-aware computed numeric attributes and PDF documents: a tour of the attricat:host 1.2 extension surface.",
   "icons": {
     "48": "assets/icon-48.svg"
@@ -1614,6 +1614,19 @@
       "kind": "panel",
       "artifact": "export-mapping",
       "outlet": "export_mapping"
+    },
+    {
+      "id": "settings",
+      "version": 1,
+      "kind": "panel",
+      "artifact": "ui",
+      "outlet": "extension_configuration",
+      "title": "Settings",
+      "translations": {
+        "pl": {
+          "title": "Ustawienia"
+        }
+      }
     }
   ],
   "record_field_notes": {
