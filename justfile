@@ -70,3 +70,14 @@ e2e:
 
 clean:
   rm -rf {{dist_dir}} target
+
+# The local Shopify, Amazon and Allegro stand-ins the marketplace exports push
+# to (HTTPS on 9443 for *.mock.test, inspection API on 9080).
+mock-marketplace:
+  node e2e/marketplace/mock-server.mjs
+
+# Marketplace exports against a running dev server and `just mock-marketplace`
+# (see e2e/marketplace/verify.mjs). Requires ATTRICAT_WEB_URL and
+# ATTRICAT_SESSION_FILE.
+e2e-marketplace:
+  node e2e/marketplace/verify.mjs

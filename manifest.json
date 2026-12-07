@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "name": "Attricat Example Extension",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Context-aware computed numeric attributes and PDF documents: a tour of the attricat:host 1.2 extension surface.",
   "icons": {
     "48": "assets/icon-48.svg"
@@ -47,7 +47,127 @@
     "configuration.read",
     "secrets.read",
     "webhooks.receive",
-    "client.form_assist"
+    "client.form_assist",
+    "exports.mappings",
+    "connections.use",
+    "network.request",
+    "artifacts.read",
+    "attricat.files.read",
+    "attricat.files.public_links",
+    "client.export_mapping"
+  ],
+  "host_permissions": [
+    {
+      "id": "shopify-token",
+      "matches": [
+        "https://shop.mock.test/admin/oauth/*"
+      ],
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "id": "shopify-admin",
+      "matches": [
+        "https://shop.mock.test/admin/api/*"
+      ],
+      "methods": [
+        "POST"
+      ],
+      "response_headers": [
+        "x-request-id"
+      ],
+      "rate_limit": {
+        "requests": 2,
+        "per_seconds": 1,
+        "burst": 40
+      },
+      "timeout_ms": 4000
+    },
+    {
+      "id": "shopify-staged",
+      "matches": [
+        "https://storage.mock.test/*"
+      ],
+      "methods": [
+        "POST"
+      ],
+      "max_transfer_bytes": 20971520,
+      "idempotent_delivery": true
+    },
+    {
+      "id": "amazon-lwa",
+      "matches": [
+        "https://lwa.mock.test/auth/*"
+      ],
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "id": "amazon-sp",
+      "matches": [
+        "https://sellingpartnerapi.mock.test/*"
+      ],
+      "methods": [
+        "GET",
+        "PUT",
+        "POST",
+        "DELETE"
+      ],
+      "allow_query": true,
+      "response_headers": [
+        "x-amzn-ratelimit-limit",
+        "x-amzn-requestid"
+      ],
+      "rate_limit": {
+        "requests": 5,
+        "per_seconds": 1,
+        "burst": 10
+      },
+      "timeout_ms": 4000
+    },
+    {
+      "id": "amazon-s3",
+      "matches": [
+        "https://s3.mock.test/*"
+      ],
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "allow_query": true,
+      "max_transfer_bytes": 10485760
+    },
+    {
+      "id": "allegro-auth",
+      "matches": [
+        "https://allegro.mock.test/auth/*"
+      ],
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "id": "allegro-api",
+      "matches": [
+        "https://allegro.mock.test/sale/*"
+      ],
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH"
+      ],
+      "allow_query": true,
+      "response_headers": [
+        "location"
+      ],
+      "rate_limit": {
+        "requests": 150,
+        "per_seconds": 60
+      },
+      "timeout_ms": 4000
+    }
   ],
   "artifacts": [
     {
@@ -110,6 +230,11 @@
       "id": "templates",
       "kind": "client_frame",
       "path": "dist/templates.js"
+    },
+    {
+      "id": "export-mapping",
+      "kind": "client_frame",
+      "path": "dist/export-mapping.js"
     }
   ],
   "configuration": {
@@ -865,6 +990,39 @@
         "response_schema": {
           "type": "object"
         }
+      },
+      {
+        "id": "field-map",
+        "handler": "field-map",
+        "request_schema": {
+          "type": "object",
+          "required": [
+            "export_id"
+          ],
+          "properties": {
+            "export_id": {
+              "type": "string"
+            },
+            "product_type": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        "response_schema": {
+          "type": "object"
+        }
+      },
+      {
+        "id": "preview-listing",
+        "handler": "preview-listing",
+        "request_schema": {
+          "type": "object"
+        },
+        "response_schema": {
+          "type": "object"
+        }
       }
     ],
     "operations": [
@@ -930,6 +1088,20 @@
           "version": 1,
           "max_selection": 50
         }
+      },
+      {
+        "id": "export",
+        "handler": "export",
+        "request_schema": {
+          "type": "object",
+          "properties": {
+            "feed": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "max_checkpoint_bytes": 65536
       }
     ],
     "webhooks": [
@@ -945,6 +1117,83 @@
         "title": "Webhook signing key",
         "description": "Signs requests to the External values webhook. The webhook_secret configuration field can name another secret.",
         "required": true
+      }
+    ],
+    "connections": [
+      {
+        "id": "shopify",
+        "title": "Shopify store",
+        "grant_types": [
+          "client_credentials"
+        ],
+        "host_permission": "shopify-token",
+        "api_host_permissions": [
+          "shopify-admin"
+        ],
+        "token_header": {
+          "name": "X-Shopify-Access-Token"
+        },
+        "parameters_schema": {
+          "type": "object"
+        }
+      },
+      {
+        "id": "amazon",
+        "title": "Amazon seller account",
+        "grant_types": [
+          "refresh_token"
+        ],
+        "host_permission": "amazon-lwa",
+        "api_host_permissions": [
+          "amazon-sp"
+        ],
+        "token_header": {
+          "name": "x-amz-access-token"
+        },
+        "parameters_schema": {
+          "type": "object",
+          "required": [
+            "seller_id",
+            "marketplace_id"
+          ]
+        }
+      },
+      {
+        "id": "allegro",
+        "title": "Allegro seller account",
+        "grant_types": [
+          "device_code",
+          "refresh_token",
+          "authorization_code"
+        ],
+        "host_permission": "allegro-auth",
+        "api_host_permissions": [
+          "allegro-api"
+        ],
+        "client_authentication": "basic"
+      }
+    ],
+    "exports": [
+      {
+        "id": "shopify",
+        "title": "Shopify",
+        "connection": "shopify",
+        "preview_command": "preview-listing",
+        "resync_operation": "export"
+      },
+      {
+        "id": "amazon",
+        "title": "Amazon",
+        "connection": "amazon",
+        "preview_command": "preview-listing",
+        "resync_operation": "export"
+      },
+      {
+        "id": "allegro",
+        "title": "Allegro",
+        "connection": "allegro",
+        "preview_command": "preview-listing",
+        "resync_operation": "export"
       }
     ]
   },
@@ -1358,6 +1607,13 @@
       "kind": "panel",
       "artifact": "audit-panel",
       "outlet": "audit_event_panel"
+    },
+    {
+      "id": "field-map",
+      "version": 1,
+      "kind": "panel",
+      "artifact": "export-mapping",
+      "outlet": "export_mapping"
     }
   ],
   "record_field_notes": {
