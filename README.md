@@ -1,10 +1,11 @@
 # attricat-extension-example
 
 `attricat-extension-example` is the reference Attricat extension. It implements
-two features end to end, **context-aware computed numeric attributes** and
-**PDF document generation** for a record or an Explorer selection, and uses
-them to show nearly every part of the extension system in a single release on
-the **`attricat:host@1.2.0`** ABI.
+three features end to end, **context-aware computed numeric attributes**,
+**PDF document generation** for a record or an Explorer selection, and
+**marketplace exports** of published listings to Shopify, Amazon and Allegro
+(local mocks of their APIs), and uses them to show nearly every part of the
+extension system in a single release on the **`attricat:host@1.2.0`** ABI.
 
 ```yaml
 extensions:
@@ -50,6 +51,11 @@ recalculated and written **in that same context**.
 | `blueprint_panel` (panel) | Formula dependency summary, marking chained formulas | `client/blueprint-summary.js` |
 | `blueprint_publish_check` (panel) | Informational: the formulas to expect and when they are validated | `client/publish-check.js` |
 | `audit_event_panel` (panel) | The extension's recent activity beside an audit event | `client/audit-panel.js` |
+| `server.exports` + `server.connections` | **Marketplace exports**: an `export` connector job pushes connector page v2 rows (with expanded variants) to Shopify Admin GraphQL, Amazon SP-API listings or a JSON listings feed, and Allegro offer commands, and closes out withdrawn records; per-record status lives in the host's mapping store (`mappings.begin/commit/release`), throttling defers with `resume-after-ms`, and an uncertain push is reconciled by SKU | `marketplace/` |
+| `network.request` + `host_permissions` | Brokered HTTPS with per-rule request budgets; host-managed connections (client credentials, refresh token, device code, browser authorization code) inject the tokens, so the component never sees a credential | `marketplace/mod.rs` |
+| `attricat.files.read` / `public_links`, `artifacts.read` | Shopify staged media uploads stream a record file; Amazon and Allegro fetch an expiring public link; the Amazon feed document is delivered and its report fetched back | `marketplace/shopify.rs`, `marketplace/amazon.rs` |
+| `export_mapping` (panel) | **Product type** per destination on the management page; the one panel allowed to call commands (`field-map`) | `client/export-mapping.js` |
+| `preview_command` | `preview-listing` shows the payload a push would send and the destination's checks, without pushing | `marketplace/mod.rs` |
 | Client runtime | `command`, `request`, `storage`, `refresh`, `notify`, `navigate`, `operations.*`, `dialog.*`, context and theme events | `client/*` |
 
 Record and Explorer contributions declare the blueprint view they belong to
@@ -81,10 +87,9 @@ views:
 The field-note **Computed** badge, the table cell, the attribute editor and the
 panels need no entry.
 
-The release does not use outbound HTTPS (`network.request` needs a public
-endpoint), OAuth
-connections, connector jobs and exports (including the `export_mapping`
-outlet), `resume-after-ms` deferral, or the client capabilities that have no
+The marketplace exports run as connector jobs that a listing blueprint
+declares (see [Marketplace exports](#marketplace-exports)); they need no view
+entry. The release does not use the client capabilities that have no
 `attricat.*` method yet.
 
 ## How it works
@@ -110,7 +115,8 @@ Writes carry the extension's provenance (`extension:attricat-extension-example`)
 (`server/component/wit`). An extension contributes at
 most once to each UI outlet and has one action dialog, so both interactive
 operations share the record, row and bulk actions and the dialog, which
-dispatches by task; the `operations` export dispatches by operation ID.
+dispatches by task; the `operations` export dispatches by operation ID, which
+also routes the `export` connector job to `marketplace/`.
 
 - **`event-handler`** and **`command-handler`**: the event handler and client
   commands use the typed `api` imports (`read`, `write`, scoped configuration)
@@ -201,6 +207,32 @@ Intentional failure: a template that names values fails a record that has
 none of them saved. These records are reported as failed in the run outcome and report;
 the run itself still completes.
 
+### Marketplace exports
+
+`server/component/src/marketplace/` is a test exporter for the export platform
+of `attricat:host` 1.1: it shows how an exporter uses connections, brokered
+requests, the mapping store and connector jobs, and it targets the local
+stand-ins in `e2e/marketplace/mock-server.mjs`, never the real services. It is
+not a production integration.
+
+A listing blueprint runs it through connector jobs. Each job names a
+host-managed connection of kind `shopify`, `amazon` or `allegro`; `input:
+{feed: true}` sends Amazon listings as one JSON feed instead of item by item:
+
+```yaml
+connector_jobs:
+  - code: shopify
+    direction: export
+    extension_id: attricat-extension-example
+    operation_id: export
+    connection: shopify-eu
+    input: {}
+```
+
+The exporter reads `sku`, `title`, `description`, `price`, an `image` file and
+`variants` (a relationship to records with `sku`, `size` and `price`). Rows
+come from the job's publication channel; unpublishing a record withdraws it.
+
 ### Shared state in extension storage
 
 | Key | Writer | Readers |
@@ -208,6 +240,8 @@ the run itself still completes.
 | `formulas:<blueprint_id>:<version>` | handler and commands, whenever they read a record of the revision | field notes, blueprint panel, attribute settings, dialog, interactive run |
 | `activity` | handler, commands, interactive run (optimistic concurrency with retries) | workbench, health card |
 | `templates` | `save-template` / `delete-template` commands (optimistic concurrency per template version) | templates route and dialog (`list-templates`), document runs |
+| `field-map:<export_id>` | `field-map` command from the `export_mapping` panel | export runs and `preview-listing` |
+| `feed:<run_id>:<record_id>`, `withdrawn-cursor:<connection>:<job>:<channel>` | export runs | export runs |
 
 The index lets read-only panels (which cannot call commands) and interactive
 runs (which cannot read blueprints) work with validated formulas without
@@ -264,9 +298,48 @@ in [AGENTS.md](AGENTS.md):
 
 `e2e/verify.mjs` creates its own context, blueprint revision (with a chained
 formula table, a file attribute and two `computed-number` columns), records and a
-datasheet upload, then checks every server feature and every UI contribution
-listed above in Chromium. File panels appear only beneath read-only file
-values, so that check signs in as the server's sample viewer.
+datasheet upload, then checks the formula, document and webhook features and
+their UI contributions in Chromium. File panels appear only beneath read-only
+file values, so that check signs in as the server's sample viewer.
+
+### Marketplace exports against the mock
+
+Grant the release's host permissions too (`acli extension grant --grant-kind
+host_permission --grant-id <id>` for each `host_permissions` ID). The API must
+reach the mock instead of the internet, which Attricat allows only in
+development (`ATTRICAT_DEVTOOLS=true`). Add to Attricat's `.env` and restart
+the API:
+
+```sh
+EXTENSION_DEV_EGRESS_RESOLVE=*.mock.test=127.0.0.1:9443
+EXTENSION_DEV_EGRESS_CA_FILE=/absolute/path/to/attricat-extension-example/e2e/marketplace/tls/ca.pem
+EXTENSION_PUBLIC_FILE_BASE_URL=http://127.0.0.1:<api-port>/api/public/extension-files/
+EXTENSION_OAUTH_CALLBACK_URL=http://127.0.0.1:<api-port>/api/public/extension-oauth/callback
+EXTENSION_OAUTH_RETURN_URL=http://127.0.0.1:<web-port>/manage/extensions/
+```
+
+Then start the mock and run the scenario:
+
+```sh
+just mock-marketplace &
+ATTRICAT_WEB_URL=http://127.0.0.1:<web-port> ATTRICAT_SESSION_FILE=.acli-session \
+  API_LOG=<api log file> just e2e-marketplace
+```
+
+`e2e/marketplace/verify.mjs` creates Shopify (client credentials), Amazon
+(refresh token) and Allegro (device code, and an authorization code authorized
+through the OAuth callback) connections, a publication channel and a listing
+blueprint with four export jobs, and publishes listings with variants and an
+image. It checks variants, staged image uploads, single-item and feed listings
+polled to completion, Allegro offer commands polled through deferral,
+rejections, the `export_mapping` panel and preview, throttling, a 5xx, an
+uncertain push reconciled by SKU, a single-record retry, withdrawal after
+unpublishing, and that no credential reaches the mock's query strings or, with
+`API_LOG`, the API log. The mock's inspection API at `http://127.0.0.1:9080`
+shows what it received (`/state`, `/requests`) and injects failures (`/fail`).
+`e2e/marketplace/tls/` is a test CA and certificate for `*.mock.test`, copied
+from Attricat's `apps/api/tests/fixtures/mock-tls`; never trust it outside
+development.
 
 ## License
 

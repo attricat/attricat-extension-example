@@ -38,7 +38,8 @@ not sufficient to validate host integration.
 2. Side-load the generated `dist/attricat-extension-example-<version>.tar.zst`
    via **Manage → Extensions → Upload archive** (or `acli extension sideload`;
    remove the previous installation first if the host rejects a duplicate).
-3. Grant every capability in `manifest.json`, plus the event publish grant
+3. Grant every capability and host permission in `manifest.json`, plus the
+   event publish grant
    (`--grant-kind event_publish --grant-id formula-recalculated`), and enable
    the release. Repeat after each new side-loaded release; upgrades and
    replacements clear grants, and removal clears scoped configuration.
@@ -60,6 +61,13 @@ not sufficient to validate host integration.
    creates records on that exact revision, updates dependencies in a
    non-default context, and asserts that the target is written in that same
    context. Keep that assertion.
+6. When changing the marketplace exports (`server/component/src/marketplace/`,
+   their manifest entries, `client/export-mapping.js` or `e2e/marketplace/`),
+   also run `just e2e-marketplace` against `just mock-marketplace`, with the
+   API configured as in the README's "Marketplace exports against the mock".
+   It must end with `marketplace export end-to-end check passed`. The
+   exporter targets only the `*.mock.test` stand-ins; never point it at real
+   marketplace endpoints.
 
 The first invocation of a newly installed release compiles the component in
 the host; on a debug-built API this can take over a minute and briefly time
