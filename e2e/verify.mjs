@@ -401,8 +401,9 @@ attributes:
   });
 
   await step('form_assist: formula targets previewed while a record is entered', async () => {
-    // The blueprint lists the assist in its detail view; the check publishes
-    // a new revision of one fixed code each run.
+    // The blueprint lists the assist in its detail view; the check saves one
+    // fixed code, reusing the revision of an earlier run when the definition
+    // is unchanged (the host refuses an identical revision).
     const quoteCode = 'formula_quote';
     const quoteDefinition = `format_version: 1
 code: ${quoteCode}
@@ -433,11 +434,22 @@ attributes:
     value_type: number
 `;
     const existing = await api('GET', `/blueprints/by-code/${quoteCode}`).catch(() => null);
-    const saved = existing
-      ? await api('POST', `/blueprints/${existing.blueprint.id}/versions`, { definition: quoteDefinition })
-      : await api('POST', '/blueprints', { definition: quoteDefinition });
-    const quote = saved.blueprint ?? saved;
-    await api('POST', `/blueprints/${quote.id}/versions/${quote.version}/publish`);
+    let quote;
+    if (!existing) {
+      quote = (await api('POST', '/blueprints', { definition: quoteDefinition })).blueprint;
+    } else {
+      try {
+        const saved = await api('POST', `/blueprints/${existing.blueprint.id}/versions`, { definition: quoteDefinition });
+        quote = saved.blueprint ?? saved;
+      } catch (error) {
+        const unchanged = /blueprint_revision_unchanged.*"version":(\d+)/.exec(error.message);
+        if (!unchanged) throw error;
+        quote = { id: existing.blueprint.id, version: Number(unchanged[1]) };
+      }
+    }
+    const alreadyPublished =
+      existing?.blueprint.version === quote.version && existing.blueprint.status === 'published';
+    if (!alreadyPublished) await api('POST', `/blueprints/${quote.id}/versions/${quote.version}/publish`);
     // A record update lets the extension index the revision's formulas.
     const seed = (await api('POST', '/v1/records', {
       blueprint: { code: quoteCode, version: quote.version },
@@ -602,8 +614,9 @@ attributes:
   });
 
   await step('record_header_action checks the formulas', async () => {
-    // Header actions are items of the record's Actions menu.
-    await page.getByRole('navigation', { name: 'Record' }).getByRole('button', { name: 'Actions', exact: true }).click();
+    // Header actions are items of the record's Actions menu, the one Actions
+    // button on the record page.
+    await page.getByRole('main').getByRole('button', { name: 'Actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Check formulas' }).click();
     await page.getByText('2 valid formulas: price_gross, price_deposit.').waitFor({ timeout: 30_000 });
   });
@@ -616,7 +629,7 @@ attributes:
   });
 
   await step('a command result navigates to the extension page', async () => {
-    await page.getByRole('navigation', { name: 'Record' }).getByRole('button', { name: 'Actions', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Open formula workbench' }).click();
     await page.waitForURL(/\/extensions\/attricat-extension-example\/formula-workbench$/, { timeout: 30_000 });
     await page.goto(`${WEB}/records/${alpha}`);
@@ -645,7 +658,7 @@ attributes:
   await step('explorer_table_cell draws the declared computed-number cell', async () => {
     // The host draws the cell from the manifest's declaration, so its text is
     // in the page itself rather than in an extension frame.
-    await page.goto(`${WEB}/?blueprint=${blueprintCode}&version=${blueprint.version}&context=${context.code}`);
+    await page.goto(`${WEB}/explore?blueprint=${blueprintCode}&version=${blueprint.version}&context=${context.code}`);
     const table = page.getByRole('table');
     await table.getByText('55.00 EUR', { exact: true }).waitFor({ timeout: 30_000 });
     // Without a precision prop the value keeps its own decimals.
@@ -669,12 +682,13 @@ attributes:
   });
 
   await step('explorer_bulk_action + action_dialog run the interactive operation', async () => {
-    await page.goto(`${WEB}/?blueprint=${blueprintCode}&version=${blueprint.version}&context=${context.code}`);
+    await page.goto(`${WEB}/explore?blueprint=${blueprintCode}&version=${blueprint.version}&context=${context.code}`);
     await page.getByRole('button', { name: 'Select records' }).click();
     const boxes = page.getByRole('checkbox');
     for (let index = 1; index < (await boxes.count()); index += 1) await boxes.nth(index).check();
-    // Bulk actions are items of the selection's Actions menu.
-    await page.getByRole('button', { name: 'Actions', exact: true }).click();
+    // Bulk actions are items of the selection's Actions menu, which follows
+    // the page header's own Actions button.
+    await page.getByRole('button', { name: 'Actions', exact: true }).last().click();
     await page.getByRole('menu').getByRole('menuitem', { name: 'Recalculate formulas…' }).click();
     const dialog = await frameWith('3 selected records');
     await dialog.getByLabel('Mode').selectOption('write');
@@ -684,11 +698,11 @@ attributes:
   });
 
   await step('an operation action asks first, then starts its run', async () => {
-    await page.goto(`${WEB}/?blueprint=${blueprintCode}&version=${blueprint.version}&context=${context.code}`);
+    await page.goto(`${WEB}/explore?blueprint=${blueprintCode}&version=${blueprint.version}&context=${context.code}`);
     await page.getByRole('button', { name: 'Select records' }).click();
     const boxes = page.getByRole('checkbox');
     for (let index = 1; index < (await boxes.count()); index += 1) await boxes.nth(index).check();
-    await page.getByRole('button', { name: 'Actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Actions', exact: true }).last().click();
     await page.getByRole('menu').getByRole('menuitem', { name: 'Recalculate formulas now' }).click();
     // The host asks with the manifest's message before starting anything.
     const confirm = page.getByRole('dialog');
