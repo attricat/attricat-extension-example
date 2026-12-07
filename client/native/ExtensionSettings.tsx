@@ -18,7 +18,7 @@ export const ExtensionSettings = () => {
   const polish = useLocale().startsWith('pl');
   const configuration = editor.configuration;
   return (
-    <Stack gap="sm">
+    <Stack>
       <Text tone="muted" size="sm">
         {polish
           ? 'Webhook wartości zewnętrznych sprawdza podpis kluczem z sekretów tego rozszerzenia.'
