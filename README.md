@@ -47,6 +47,7 @@ recalculated and written **in that same context**.
 | `blueprint_detail_panel` (panel) | The revision's validated formulas | `client/blueprint-panel.js` |
 | `data_health_card` (panel) | Evaluation, write, error and run counters | `client/health-card.js` |
 | `record_header_action` (action) | **Check formulas**: a command that validates the record's revision and reports its formulas | `manifest.json`, `handler.rs` |
+| `agent.actions` (optional) | The workspace agent can run **Recalculate formulas**, **Check formulas** and **Recalculate formulas now** for a user who approves each run; dialog actions stay the app's | `manifest.json` |
 | `explorer_action` (action) | **Show formulas**: a command listing the displayed revision's formulas | `manifest.json`, `handler.rs` |
 | `blueprint_panel` (panel) | Formula dependency summary, marking chained formulas | `client/blueprint-summary.js` |
 | `blueprint_publish_check` (panel) | Informational: the formulas to expect and when they are validated | `client/publish-check.js` |

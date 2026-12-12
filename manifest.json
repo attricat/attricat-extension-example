@@ -56,6 +56,9 @@
     "attricat.files.public_links",
     "client.export_mapping"
   ],
+  "optional_permissions": [
+    "agent.actions"
+  ],
   "host_permissions": [
     {
       "id": "shopify-token",
