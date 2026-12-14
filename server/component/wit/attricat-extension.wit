@@ -15,7 +15,7 @@
 // catalog, transfer, selection) fail outside an operation run, and direct
 // catalog reads/writes through `api` fail inside one, because operation runs
 // access catalog data only through their run-scoped interfaces.
-package attricat:host@1.2.0;
+package attricat:host@1.7.0;
 
 interface api {
   record event {
@@ -105,6 +105,11 @@ interface artifacts {
   // is accepted at most once per output name, with identical bytes on replay.
   append-output: func(name: string, media-type: string, batch-key: string, bytes: list<u8>) -> result<_, string>;
   finalize-output: func(name: string) -> result<string, string>;
+  /// 1.7: makes a completed input artifact of the run, such as a transfer's
+  /// response, the run output `name` without copying its bytes through the
+  /// component, and returns the output's artifact ID. Publishing the same
+  /// input under the same name again returns the same output.
+  publish-input: func(artifact-id: string, name: string) -> result<string, string>;
 }
 
 // Requests are bounded to 64 KiB and results to 1 MiB. Page limits and intent
@@ -145,6 +150,12 @@ interface transfer {
   /// 1.1: opens a file referenced by a record in the run's scope as a
   /// run-bound input artifact and returns its artifact ID.
   open-record-file: func(request: string) -> result<string, string>;
+  /// 1.7: sends a completed artifact of the run with POST or PUT and stores
+  /// the response body as a run-bound input artifact. Recorded before any
+  /// network I/O under a stable exchange key and never sent again
+  /// automatically; a replay with the same key and request returns the
+  /// recorded result.
+  exchange-v1: func(request: string) -> result<string, string>;
 }
 
 // Run-bound, immutable selection of an interactive operation. Pages contain
@@ -286,6 +297,51 @@ interface webhook-receiver {
   receive: func(request: webhook-request) -> result<webhook-outcome, string>;
 }
 
+/// 1.3: client commands that can refuse with a message for the person who
+/// invoked them. The host shows a rejection's `message` as written, for
+/// example in an error toast, so write it in the request's `locale` when you
+/// can. A rejection never quarantines the installation; a `fault`, a trap,
+/// fuel or memory exhaustion and a timeout are answered with a generic error.
+interface commands {
+  record command-request {
+    handler: string,
+    payload: string,
+    /// The language of the person who invoked the command, such as `pl` or
+    /// `en-GB`; empty when the host does not know it.
+    locale: string,
+  }
+  record command-response { payload: string }
+  /// `code` is a snake_case identifier for programs; `message` is for people.
+  record command-rejection { code: string, message: string }
+  variant command-failure {
+    rejected(command-rejection),
+    fault(string),
+  }
+  handle-command: func(request: command-request) -> result<command-response, command-failure>;
+}
+
+/// 1.4: how the person an invocation serves reads Attricat, so text a
+/// component writes for them, such as a command's answer or rejection, can
+/// match the app. The values only affect presentation: keep numbers and
+/// instants sent to the host plain.
+interface viewer {
+  record viewer-locale {
+    /// The interface language, such as `pl` or `en-GB`; empty when the host
+    /// does not know it.
+    language: string,
+    /// The BCP 47 locale whose conventions format numbers, such as `pl-PL`;
+    /// empty when the host does not know it.
+    format-locale: string,
+    /// The IANA time zone instants are shown in, such as `Europe/Warsaw`;
+    /// empty when the host does not know it.
+    time-zone: string,
+  }
+  /// The locale of the person who invoked the current client command;
+  /// `none` in an invocation no person waits on: an event, an operation
+  /// batch or a webhook.
+  locale: func() -> option<viewer-locale>;
+}
+
 /// Every host import. Worlds below differ only in exports.
 world imports {
   import api;
@@ -295,6 +351,7 @@ world imports {
   import transfer;
   import selection;
   import clock;
+  import viewer;
 }
 
 /// Event handlers and client commands.
@@ -332,6 +389,17 @@ world webhook-extension {
   include imports;
   export event-handler;
   export command-handler;
+  export deferrable-operations;
+  export webhook-receiver;
+}
+
+/// 1.3: everything `webhook-extension` exports, with client commands through
+/// `commands` instead of `command-handler`. Components that need only some of
+/// them return a fault from the others.
+world command-extension {
+  include imports;
+  export event-handler;
+  export commands;
   export deferrable-operations;
   export webhook-receiver;
 }

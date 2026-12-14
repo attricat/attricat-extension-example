@@ -8,7 +8,7 @@
   },
   "attricat": {
     "id": "attricat-extension-example",
-    "host_api": ">=1.2.0, <2.0.0"
+    "host_api": ">=1.7.0, <2.0.0"
   },
   "permissions": [
     "attricat.read",
@@ -251,6 +251,11 @@
           "minLength": 1,
           "maxLength": 128,
           "description": "Name of the extension secret that signs external-values webhooks (default example-webhook-secret)."
+        },
+        "render_url": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "HTTPS origin of an attricat-render service, such as https://render.internal:8443, for the Render remotely operation."
         }
       }
     }
@@ -1105,6 +1110,30 @@
           "additionalProperties": false
         },
         "max_checkpoint_bytes": 65536
+      },
+      {
+        "id": "render-remote",
+        "handler": "render-remote",
+        "request_schema": {
+          "type": "object",
+          "required": [
+            "record_id",
+            "attribute_code"
+          ],
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attribute_code": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,64}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "max_request_bytes": 1024,
+        "max_checkpoint_bytes": 65536
       }
     ],
     "webhooks": [
@@ -1120,6 +1149,11 @@
         "title": "Webhook signing key",
         "description": "Signs requests to the External values webhook. The webhook_secret configuration field can name another secret.",
         "required": true
+      },
+      {
+        "name": "render-token",
+        "title": "Render service token",
+        "description": "Bearer token of the render service the Render remotely operation calls."
       }
     ],
     "connections": [
@@ -1637,5 +1671,21 @@
     "source": {
       "command": "describe-fields"
     }
-  }
+  },
+  "optional_host_permissions": [
+    {
+      "id": "render-service",
+      "host_from": "render_url",
+      "paths": [
+        "/v1/*"
+      ],
+      "private_destinations": true,
+      "methods": [
+        "POST"
+      ],
+      "idempotent_delivery": true,
+      "max_transfer_bytes": 33554432,
+      "timeout_ms": 60000
+    }
+  ]
 }

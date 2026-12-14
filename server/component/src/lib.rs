@@ -1,7 +1,7 @@
 //! Attricat example extension: context-aware computed numeric attributes and
 //! PDF documents.
 //!
-//! One component on the `attricat:host@1.2.0` ABI exports the four
+//! One component on the `attricat:host@1.7.0` ABI exports the four
 //! interfaces of the `webhook-extension` world:
 //!
 //! - `event-handler`: the `record.updated.v1` handler, with the delivery's
@@ -31,6 +31,7 @@ mod handler;
 mod host;
 mod marketplace;
 mod operation;
+mod render_remote;
 mod webhook;
 
 use attricat::host::api::Event;
@@ -85,7 +86,7 @@ impl exports::attricat::host::deferrable_operations::Guest for Extension {
     fn prepare(request: OperationRequest) -> Result<String, String> {
         match request.operation_id.as_str() {
             documents::OPERATION => documents::prepare(&request),
-            marketplace::OPERATION => Ok("prepared".into()),
+            marketplace::OPERATION | render_remote::OPERATION => Ok("prepared".into()),
             _ => operation::prepare(request).map_err(operation::diagnostic),
         }
     }
@@ -98,6 +99,7 @@ impl exports::attricat::host::deferrable_operations::Guest for Extension {
         match request.operation_id.as_str() {
             documents::OPERATION => documents::process_batch(&request),
             marketplace::OPERATION => marketplace::process_batch(&request),
+            render_remote::OPERATION => render_remote::process_batch(&request),
             _ => operation::process_batch(request),
         }
     }
