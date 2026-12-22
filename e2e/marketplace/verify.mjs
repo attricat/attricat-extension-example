@@ -104,7 +104,7 @@ const waitRuns = async (runIds) => {
   return runs;
 };
 
-const exportStatus = (recordId) => api('GET', `/v1/records/${recordId}/export-status`);
+const exportStatus = (recordId) => api('GET', `/records/${recordId}/export-status`);
 const statusAt = async (recordId, connection) =>
   (await exportStatus(recordId)).statuses.find((mapping) => mapping.connection === connection);
 
@@ -115,7 +115,7 @@ await mock('/reset', {});
 const extension = await api('GET', `/extensions/${extensionId}`);
 assert.equal(extension.installation.state, 'enabled', 'side-load, grant and enable the current release first');
 // Connections and channels of earlier runs would collide or run again.
-for (const existing of await api('GET', `/extensions/${extensionId}/connections`)) {
+for (const existing of (await api('GET', `/extensions/${extensionId}/connections`)).items) {
   await api('DELETE', `/extensions/${extensionId}/connections/${existing.connection}`);
 }
 
@@ -179,7 +179,7 @@ assert.equal(approved.returnedTo.searchParams.get('authorization'), 'connected')
 assert(approved.returnedTo.pathname.endsWith(`/manage/extensions/${extensionId}`));
 const replayed = await fetch(approved.location, { redirect: 'manual', headers: { cookie: cookieHeader() } });
 assert.equal(new URL(replayed.headers.get('location')).searchParams.get('authorization'), 'expired');
-const authorizedWeb = (await api('GET', `/extensions/${extensionId}/connections`)).find((item) => item.connection === 'allegro-web');
+const authorizedWeb = (await api('GET', `/extensions/${extensionId}/connections`)).items.find((item) => item.connection === 'allegro-web');
 assert.equal(authorizedWeb.status, 'active');
 assert(authorizedWeb.has_refresh_token);
 console.log(`  allegro-web: ${authorizedWeb.status}, operator returned to ${approved.returnedTo.pathname}`);
@@ -194,12 +194,12 @@ for (const secret of ['shopify-secret', 'amzn-secret', 'allegro-secret', 'Atzr|i
 
 step('create a publication channel and listing blueprints with export jobs');
 // Jobs run once per enabled channel; switch off channels of earlier runs.
-for (const existing of await api('GET', '/publication-channels')) {
+for (const existing of (await api('GET', '/publication-channels')).items) {
   if (existing.enabled && existing.context_code.startsWith('marketplaces_')) {
     await api('PUT', `/publication-channels/${existing.context_id}`, { enabled: false });
   }
 }
-const contexts = await api('GET', '/contexts');
+const contexts = (await api('GET', '/contexts')).items;
 const defaultContext = contexts.find((context) => context.code === 'default');
 const channel = await api('POST', '/contexts', { code: `marketplaces_${suffix}`, data: {}, parent_id: defaultContext.id });
 await api('PUT', `/publication-channels/${channel.id}`, { enabled: true });
@@ -261,13 +261,13 @@ attributes:
     cardinality: many
 connector_jobs:${job('shopify', 'shopify-eu')}${job('amazon_items', 'amazon-de')}${job('amazon_feed', 'amazon-feed', '{feed: true}')}${job('allegro', 'allegro-pl')}
 `);
-const jobs = await api('GET', `/blueprints/${listingBlueprint.id}/connector-jobs`);
+const jobs = (await api('GET', `/blueprints/${listingBlueprint.id}/connector-jobs`)).items;
 assert.equal(jobs.length, 4);
 
 step('create listings with variants and an image, and publish them');
 const scalar = (code, value) => ({ kind: 'scalar', attribute_code: code, value });
-const record = async (blueprint, values) => (await api('POST', '/v1/records', { blueprint: { code: blueprint }, values })).id;
-const publish = (id) => api('POST', `/v1/records/${id}/publications`, { context_id: channel.id });
+const record = async (blueprint, values) => (await api('POST', '/records', { blueprint: { code: blueprint }, values })).id;
+const publish = (id) => api('POST', `/records/${id}/publications`, { context_id: channel.id });
 const small = record.bind(null, variantCode);
 const variantS = await small([scalar('sku', `SHIRT-${suffix}-S`), scalar('size', 'S'), scalar('price', 19.99)]);
 const variantM = await small([scalar('sku', `SHIRT-${suffix}-M`), scalar('size', 'M'), scalar('price', 21.99)]);
@@ -287,7 +287,7 @@ for (const id of [variantS, variantM, shirt, mug, broken]) {
 }
 
 step('the export_mapping frame sets the Amazon product type');
-const mappingFrame = (await api('GET', '/extensions/runtime')).find(
+const mappingFrame = (await api('GET', '/extensions/runtime')).items.find(
   (item) => item.extension_id === extensionId && item.outlet === 'export_mapping',
 );
 assert.equal(mappingFrame?.kind, 'panel', 'export_mapping contribution is offered to the host');
@@ -361,7 +361,7 @@ await waitRuns(retried.run_ids.map((id) => ({ id, job: 'shopify retry' })));
 assert.equal((await statusAt(broken, 'shopify-eu'))?.status, 'synced');
 
 step('unpublishing withdraws items on every destination');
-await api('POST', `/v1/records/${mug}/publications/unpublish`, { context_id: channel.id });
+await api('POST', `/records/${mug}/publications/unpublish`, { context_id: channel.id });
 const withdrawRuns = await runJobs(jobs, `withdraw-${suffix}`);
 for (const run of withdrawRuns) assert.equal(run.status, 'completed');
 state = await mock('/state');

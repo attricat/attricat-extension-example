@@ -138,7 +138,7 @@ const command = (commandId, payload, contribution = 'formula-inspector') =>
   });
 
 const context = await api('POST', '/contexts', { code: `e2e-${suffix}`, data: {}, parent_id: null });
-const defaultContext = (await api('GET', '/contexts')).find((item) => item.code === 'default');
+const defaultContext = (await api('GET', '/contexts')).items.find((item) => item.code === 'default');
 const created = await api('POST', '/blueprints', { definition });
 const blueprint = created.blueprint ?? created;
 await api('POST', `/blueprints/${blueprint.id}/versions/${blueprint.version}/publish`);
@@ -148,7 +148,7 @@ const deposit = revision.attributes.find((attribute) => attribute.code === 'pric
 const records = [];
 for (const title of ['Alpha', 'Beta', 'Gamma']) {
   records.push(
-    (await api('POST', '/v1/records', {
+    (await api('POST', '/records', {
       blueprint: { code: blueprintCode, version: blueprint.version },
       values: [scalar('title', title, defaultContext.id)],
     })).id,
@@ -180,9 +180,9 @@ const settings = await command(
 check('scoped configuration saved through a command', settings.settings?.precision === 2);
 
 const update = (recordId, values) =>
-  api('PUT', `/v1/records/${recordId}`, { values, relationships: [], remove_values: [] });
+  api('PUT', `/records/${recordId}`, { values, relationships: [], remove_values: [] });
 const valueIn = async (attribute, recordId, contextId) => {
-  const values = await api('GET', `/records/${recordId}/values/current`);
+  const values = (await api('GET', `/records/${recordId}/values/current`)).items;
   return values.find((value) => value.attribute_id === attribute.id && value.context_id === contextId)?.value;
 };
 const grossIn = (recordId, contextId) => valueIn(gross, recordId, contextId);
@@ -198,7 +198,7 @@ check('event handler completes a chained formula in the same delivery', Math.abs
 // attricat.command.v1 batch made from the event handler itself.
 const lastRecalculated = await poll(
   'alpha last_recalculated annotation',
-  async () => (await api('GET', `/records/${alpha}`)).system_metadata?.[EXTENSION]?.last_recalculated,
+  async () => (await api('GET', `/records/${alpha}`)).record.system_metadata?.[EXTENSION]?.last_recalculated,
   (value) => value?.targets?.includes('price_deposit'),
 );
 check(
@@ -353,7 +353,7 @@ attributes:
     });
     const editorBlueprint = created.blueprint ?? created;
     await api('POST', `/blueprints/${editorBlueprint.id}/versions/${editorBlueprint.version}/publish`);
-    const record = (await api('POST', '/v1/records', {
+    const record = (await api('POST', '/records', {
       blueprint: { code: editorCode, version: editorBlueprint.version },
       values: [scalar('title', 'Editor', defaultContext.id)],
     })).id;
@@ -365,11 +365,11 @@ attributes:
     await input.pressSequentially('price_n', { delay: 30 });
     await page.getByRole('option', { name: 'price_net' }).click();
     await input.pressSequentially(' * (1 + vat_rate)', { delay: 20 });
-    const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith(`/v1/records/${record}`));
+    const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith(`/records/${record}`));
     await page.waitForTimeout(400);
     await input.press('Enter');
     if ((await saved).status() !== 200) throw new Error('the formula was not saved');
-    const values = await api('GET', `/records/${record}/values/current`);
+    const values = (await api('GET', `/records/${record}/values/current`)).items;
     const stored = values.find((value) => value.value === 'price_net * (1 + vat_rate)');
     if (!stored) throw new Error(`stored values: ${JSON.stringify(values.map((value) => value.value))}`);
     // An unknown name is flagged, and Escape restores the saved formula.
@@ -394,7 +394,7 @@ attributes:
     await page.getByRole('button', { name: 'Create record', exact: true }).click();
     await page.waitForURL(/\/records\/[0-9a-f-]{36}/, { timeout: 30_000 });
     const newRecord = page.url().match(/records\/([0-9a-f-]{36})/)[1];
-    const newValues = await api('GET', `/records/${newRecord}/values/current`);
+    const newValues = (await api('GET', `/records/${newRecord}/values/current`)).items;
     if (!newValues.some((value) => value.value === 'price_net * 2')) {
       throw new Error(`new record values: ${JSON.stringify(newValues.map((value) => value.value))}`);
     }
@@ -451,7 +451,7 @@ attributes:
       existing?.blueprint.version === quote.version && existing.blueprint.status === 'published';
     if (!alreadyPublished) await api('POST', `/blueprints/${quote.id}/versions/${quote.version}/publish`);
     // A record update lets the extension index the revision's formulas.
-    const seed = (await api('POST', '/v1/records', {
+    const seed = (await api('POST', '/records', {
       blueprint: { code: quoteCode, version: quote.version },
       values: [scalar('title', `Seed ${suffix}`, defaultContext.id)],
     })).id;
@@ -460,7 +460,7 @@ attributes:
     const answer = await poll(
       'form assist answer',
       () =>
-        api('POST', '/v1/records/form-assist', {
+        api('POST', '/records/form-assist', {
           extension_id: EXTENSION,
           id: 'formula-preview',
           blueprint_id: quote.id,
@@ -475,7 +475,7 @@ attributes:
       throw new Error(`proposals: ${JSON.stringify(answer.proposals)}`);
     }
     // A target the person edited is kept, and later formulas read it.
-    const edited = await api('POST', '/v1/records/form-assist', {
+    const edited = await api('POST', '/records/form-assist', {
       extension_id: EXTENSION,
       id: 'formula-preview',
       blueprint_id: quote.id,
@@ -573,7 +573,7 @@ attributes:
   });
 
   await step('document run annotated the record', async () => {
-    const record = await api('GET', `/records/${alpha}`);
+    const { record } = await api('GET', `/records/${alpha}`);
     if (!record.system_tags?.includes(`${EXTENSION}:document-generated`)) throw new Error(JSON.stringify(record.system_tags));
     const last = record.system_metadata?.[EXTENSION]?.last_document;
     if (last?.template !== 'price-sheet' || last?.template_version !== 2) throw new Error(JSON.stringify(last));
@@ -602,7 +602,7 @@ attributes:
     if (!(await dialog.getByRole('button', { name: 'Download document-1.pdf' }).count())) throw new Error('no document-1.pdf download');
     await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    const last = (await api('GET', `/records/${alpha}`)).system_metadata?.[EXTENSION]?.last_document;
+    const last = (await api('GET', `/records/${alpha}`)).record.system_metadata?.[EXTENSION]?.last_document;
     if (last?.template !== 'label') throw new Error(JSON.stringify(last));
   });
 
@@ -728,7 +728,7 @@ attributes:
   });
 
   await step('interactive run annotated the selection', async () => {
-    const record = await api('GET', `/records/${beta}`);
+    const { record } = await api('GET', `/records/${beta}`);
     if (!record.system_tags?.includes(`${EXTENSION}:formulas-checked`)) throw new Error(JSON.stringify(record.system_tags));
   });
 
