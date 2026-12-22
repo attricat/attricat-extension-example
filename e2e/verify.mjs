@@ -18,6 +18,8 @@ import { readFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
 const EXTENSION = 'attricat-extension-example';
+/** The host's button that opens the notes extensions left on a file. */
+const FILE_NOTES_BUTTON = /^More about /;
 const WEB = (process.env.ATTRICAT_WEB_URL ?? '').replace(/\/$/, '');
 const SESSION_FILE = process.env.ATTRICAT_SESSION_FILE;
 if (!WEB || !SESSION_FILE) {
@@ -535,7 +537,8 @@ attributes:
   });
 
   await step('record_tab evaluates, previews and recalculates', async () => {
-    await page.getByRole('tab', { name: 'Formulas', exact: true }).click();
+    // Extensions' record tabs share the record's Extensions tab.
+    await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
     const inspector = await frameWith(/Result\s+122\.99 EUR/);
     await inspector.getByLabel('Expression to preview').fill('price_net * 2');
     await inspector.getByRole('button', { name: 'Preview' }).click();
@@ -548,7 +551,7 @@ attributes:
     const linked = await page.context().newPage();
     try {
       await linked.goto(page.url());
-      await linked.getByRole('tab', { name: 'Formulas', exact: true, selected: true }).waitFor({ timeout: 30_000 });
+      await linked.getByRole('tab', { name: 'Extensions', exact: true, selected: true }).waitFor({ timeout: 30_000 });
       await frameWith('Computed attributes', 90_000, linked);
     } finally {
       await linked.close();
@@ -623,8 +626,9 @@ attributes:
 
   await step('command palette runs a page action (Ctrl+K)', async () => {
     await page.keyboard.press('Control+k');
-    await page.getByLabel('Search actions').fill('check');
-    await page.getByRole('button', { name: /Check formulas/ }).click();
+    const palette = page.getByRole('dialog', { name: 'Go to or run' });
+    await palette.getByLabel('Search pages, records and actions').fill('check');
+    await palette.getByRole('menuitem', { name: /Check formulas/ }).click();
     await page.getByText('2 valid formulas: price_gross, price_deposit.').first().waitFor({ timeout: 30_000 });
   });
 
@@ -649,6 +653,8 @@ attributes:
       if (!login.ok()) throw new Error(`viewer login → ${login.status()}`);
       const viewerPage = await viewerContext.newPage();
       await viewerPage.goto(`${WEB}/records/${alpha}`);
+      // A file's notes open from the button beside it.
+      await viewerPage.getByRole('button', { name: FILE_NOTES_BUTTON }).first().click({ timeout: 90_000 });
       await viewerPage.getByText(/Last document: label template, separate PDF/).waitFor({ timeout: 90_000 });
     } finally {
       await viewerContext.close();
@@ -683,8 +689,9 @@ attributes:
 
   await step('explorer_bulk_action + action_dialog run the interactive operation', async () => {
     await page.goto(`${WEB}/explore?blueprint=${blueprintCode}&version=${blueprint.version}&context=${context.code}`);
-    await page.getByRole('button', { name: 'Select records' }).click();
     const boxes = page.getByRole('checkbox');
+    // The rows' checkboxes arrive with the search result.
+    await boxes.nth(1).waitFor({ timeout: 30_000 });
     for (let index = 1; index < (await boxes.count()); index += 1) await boxes.nth(index).check();
     // Bulk actions are items of the selection's Actions menu, which follows
     // the page header's own Actions button.
@@ -699,8 +706,9 @@ attributes:
 
   await step('an operation action asks first, then starts its run', async () => {
     await page.goto(`${WEB}/explore?blueprint=${blueprintCode}&version=${blueprint.version}&context=${context.code}`);
-    await page.getByRole('button', { name: 'Select records' }).click();
     const boxes = page.getByRole('checkbox');
+    // The rows' checkboxes arrive with the search result.
+    await boxes.nth(1).waitFor({ timeout: 30_000 });
     for (let index = 1; index < (await boxes.count()); index += 1) await boxes.nth(index).check();
     await page.getByRole('button', { name: 'Actions', exact: true }).last().click();
     await page.getByRole('menu').getByRole('menuitem', { name: 'Recalculate formulas now' }).click();
@@ -751,9 +759,13 @@ attributes:
   await step('theme: frames follow dark mode', async () => {
     await page.goto(`${WEB}/extensions/${EXTENSION}/formula-workbench`);
     const app = await frameWith('Formula workbench');
-    await page.getByRole('button', { name: 'Dark mode' }).click();
+    // The color mode is an item of the account menu.
+    await page.getByRole('button', { name: 'Account', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Dark mode' }).click();
     await app.waitForFunction(() => document.documentElement.dataset.mode === 'dark', null, { timeout: 10_000 });
-    await page.getByRole('button', { name: 'Light mode' }).click();
+    // The menu stays open and its item now offers the other mode.
+    await page.getByRole('menuitem', { name: 'Light mode' }).click();
+    await page.keyboard.press('Escape');
   });
 } finally {
   await browser.close();
