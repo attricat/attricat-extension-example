@@ -221,6 +221,18 @@ pub(super) fn export_row(
 
 // ---- withdrawals ---------------------------------------------------------------
 
+/// Causes that only withdrew a record's approval: nobody took it down, so the
+/// last approved version stays live until the record is published again.
+const APPROVAL_LAPSED_CAUSES: [&str; 2] = ["record_changed", "context_changed"];
+
+/// Whether a withdrawn-feed item leaves the destination. Any other cause, and
+/// none at all (an older host), takes the item down.
+fn takes_down(item: &Value) -> bool {
+    !item["cause"]
+        .as_str()
+        .is_some_and(|cause| APPROVAL_LAPSED_CAUSES.contains(&cause))
+}
+
 /// Closes out records withdrawn from the channel. The feed cursor persists
 /// per connection, job and channel (a job runs once per channel), so later
 /// runs continue where this one stopped.
@@ -245,6 +257,9 @@ pub(super) fn withdraw_batch(
         .to_owned();
     let page = parse(&catalog::withdrawn(&cursor, 50).map_err(fault)?).map_err(fault)?;
     for item in page["records"].as_array().into_iter().flatten() {
+        if !takes_down(item) {
+            continue;
+        }
         let record_id = item["record_id"].as_str().unwrap_or_default();
         let mapping = call(
             "mappings.get.v1",
@@ -440,5 +455,22 @@ pub(super) fn process(request: &OperationRequest) -> Result<BatchOutcome, Failur
             let done = withdraw_batch(&target, &scope, &mut checkpoint)?;
             Ok(outcome(checkpoint, done, None))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_lapsed_approval_keeps_an_item_live() {
+        for cause in ["record_changed", "context_changed"] {
+            assert!(!takes_down(&json!({"cause": cause})), "{cause}");
+        }
+        for cause in ["manual", "checks_failed", "record_deleted", "later_cause"] {
+            assert!(takes_down(&json!({"cause": cause})), "{cause}");
+        }
+        assert!(takes_down(&json!({"cause": null})));
+        assert!(takes_down(&json!({"reason": "unpublished"})));
     }
 }

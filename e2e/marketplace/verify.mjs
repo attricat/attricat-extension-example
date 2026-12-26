@@ -360,7 +360,24 @@ const retried = await api('POST', `/extensions/${extensionId}/export-status/retr
 await waitRuns(retried.run_ids.map((id) => ({ id, job: 'shopify retry' })));
 assert.equal((await statusAt(broken, 'shopify-eu'))?.status, 'synced');
 
-step('unpublishing withdraws items on every destination');
+step('an edit that only withdraws approval keeps the approved version live');
+for (const id of [mug, shirt]) {
+  await api('POST', `/records/${id}/values`, { values: [scalar('title', 'Not approved yet')] }, { expect: [200, 201] });
+}
+const editedRuns = await runJobs(jobs, `edited-${suffix}`);
+for (const run of editedRuns) assert.equal(run.status, 'completed');
+state = await mock('/state');
+for (const handle of [`mug-${suffix}`, `shirt-${suffix}`]) {
+  const live = Object.values(state.shopify.products).find((item) => item.handle === handle);
+  assert(live, `${handle} stays live`);
+  assert(!JSON.stringify(live).includes('Not approved yet'), `${handle} keeps its approved version`);
+}
+assert(state.amazon.listings[`MUG-${suffix}`], 'Amazon listing stays live');
+for (const name of ['shopify-eu', 'amazon-de', 'allegro-pl']) {
+  assert.equal((await statusAt(mug, name))?.status, 'synced', `edited mug at ${name}`);
+}
+
+step('unpublishing takes down a version kept live after an edit, on every destination');
 await api('POST', `/records/${mug}/publications/unpublish`, { context_id: channel.id });
 const withdrawRuns = await runJobs(jobs, `withdraw-${suffix}`);
 for (const run of withdrawRuns) assert.equal(run.status, 'completed');
@@ -373,6 +390,14 @@ assert.equal(mugOffers[0].publication.status, 'ENDED');
 for (const name of ['shopify-eu', 'amazon-de', 'allegro-pl']) {
   assert.equal((await statusAt(mug, name))?.status, 'withdrawn', `mug at ${name}`);
 }
+
+step('deleting a record whose approval an edit withdrew takes it down');
+await api('DELETE', `/records/${shirt}`);
+const deleteRuns = await runJobs(jobs, `delete-${suffix}`);
+for (const run of deleteRuns) assert.equal(run.status, 'completed');
+state = await mock('/state');
+assert(!Object.values(state.shopify.products).some((item) => item.handle === `shirt-${suffix}`), 'deleted Shopify product removed');
+assert(!state.amazon.listings[`SHIRT-${suffix}`], 'deleted Amazon listing removed');
 
 step('a second run pushes nothing that did not change');
 const quietRuns = await runJobs(jobs.filter((item) => item.code === 'shopify'), `quiet-${suffix}`);
