@@ -23,7 +23,7 @@ recalculated and written **in that same context**.
 | --- | --- | --- |
 | One component, 1.2 world | One `server.wasm` exports `event-handler`, `command-handler`, `deferrable-operations` and `webhook-receiver` (`webhook-extension`) | `server/component/src/lib.rs` |
 | `server.webhooks` + `secrets.read` | **External values**: an external system pushes `{record_id, context_id, attribute_code, value}`. `receive` checks a timestamped HMAC-SHA256 signature with an extension secret, answers `GET ?challenge=` handshakes and keeps the body with the sender's delivery ID as dedupe key; the `webhook.received.v1` handler reads the payload back and writes the value | `webhook.rs` |
-| `server.event_handlers` | `record.updated.v1` recalculates formulas whose inputs changed, completing chains in dependency order, and skips the events its own writes cause by the delivery's `source-name` | `handler.rs` |
+| `server.event_handlers` | `record.updated.v1` (a save) and `attribute_value.changed.v1` (values written on their own) recalculate formulas whose inputs changed, completing chains in dependency order, and skips the events its own writes cause by the delivery's `source-name` | `handler.rs` |
 | Typed outcomes | Invalid formulas and payloads are `rejected` (recorded, never retried); host call failures `retry` with backoff instead of quarantining | `handler.rs`, `operation.rs`, `documents/` |
 | `clock` | Activity entries carry the host's wall-clock time | `activity.rs` |
 | `server.commands` | describe, preview, recalculate, attribute settings, activity | `handler.rs` |
@@ -155,7 +155,7 @@ curl -X POST "$URL" -H "x-example-signature: t=$t,v1=$sig" -H "x-example-deliver
 ```
 
 The written value shows up in the activity log with source `webhook`. Its
-`record.updated.v1` carries this extension's own source, so the formula
+`attribute_value.changed.v1` carries this extension's own source, so the formula
 handler does not recalculate from it.
 
 A per-formula problem (a non-numeric value) is recorded in the activity log

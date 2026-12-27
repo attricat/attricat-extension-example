@@ -4,7 +4,7 @@
 //! One component on the `attricat:host@1.7.0` ABI exports the four
 //! interfaces of the `webhook-extension` world:
 //!
-//! - `event-handler`: the `record.updated.v1` handler, with the delivery's
+//! - `event-handler`: the handler of changed values, with the delivery's
 //!   source and typed outcomes ([`handler`]).
 //! - `command-handler`: the client commands ([`handler`]), including the
 //!   `formula-preview` form assist ([`form_assist`]).
