@@ -1,4 +1,4 @@
-//! The `event-handler` export (the `record.updated.v1` handler) and the
+//! The `event-handler` export (the handler of changed values) and the
 //! `command-handler` export (the client commands declared in
 //! `server.commands`).
 
@@ -16,8 +16,9 @@ use crate::exports::attricat::host::event_handler::Delivery;
 use crate::formulas::{self, AttributeSettings, Evaluation, FormulaConfig, FormulaIndex};
 use crate::host::{self, decode, encode};
 
+/// The payload both events in [`VALUE_EVENTS`] share.
 #[derive(Deserialize)]
-struct RecordUpdated {
+struct ValuesChanged {
     record_id: String,
     facts: Vec<ChangedFact>,
 }
@@ -27,6 +28,11 @@ struct ChangedFact {
     attribute_id: String,
     context_id: Option<String>,
 }
+
+/// The events that report changed values. A save emits `record.updated.v1`; a
+/// write of values alone (`POST /records/{id}/values`, `acli value`) emits
+/// `attribute_value.changed.v1` instead.
+const VALUE_EVENTS: [&str; 2] = ["record.updated.v1", "attribute_value.changed.v1"];
 
 /// The `source-name` of events caused by this extension's own writes.
 const OWN_SOURCE: &str = "extension:attricat-extension-example";
@@ -42,7 +48,7 @@ const OWN_SOURCE: &str = "extension:attricat-extension-example";
 /// are rejected: recorded by the host, never retried. Host call failures are
 /// retried with backoff (see `From<String> for Failure`).
 pub fn handle_event(event: Event, delivery: Delivery) -> Result<(), Failure> {
-    if event.event_type != "record.updated.v1" || delivery.source_name == OWN_SOURCE {
+    if !VALUE_EVENTS.contains(&event.event_type.as_str()) || delivery.source_name == OWN_SOURCE {
         return Ok(());
     }
     let rejected = |code: &str, message: String, record_id: Option<String>| {
@@ -53,7 +59,7 @@ pub fn handle_event(event: Event, delivery: Delivery) -> Result<(), Failure> {
             connection: None,
         })
     };
-    let changed: RecordUpdated = decode(&event.payload, "record.updated.v1 payload")
+    let changed: ValuesChanged = decode(&event.payload, "changed values payload")
         .map_err(|error| rejected("invalid_payload", error, None))?;
     let mut contexts: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for fact in &changed.facts {

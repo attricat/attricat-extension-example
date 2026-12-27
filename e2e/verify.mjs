@@ -211,6 +211,14 @@ check(
 await update(beta, [scalar('price_net', 10, context.id), scalar('vat_rate', 0.5, context.id)]);
 await update(gamma, [scalar('price_net', 50, defaultContext.id), scalar('vat_rate', 0.1, defaultContext.id)]);
 check('event handler writes the default context too', (await poll('gamma price_gross', () => grossIn(gamma, defaultContext.id), (value) => value !== undefined)) === 55);
+// A write of values alone emits attribute_value.changed.v1, not record.updated.v1.
+// The second write restores the value a later check looks for.
+const writeValues = (recordId, values) => api('POST', `/records/${recordId}/values`, { values });
+for (const [net, expected] of [[100, 110], [50, 55]]) {
+  await writeValues(gamma, [scalar('price_net', net, defaultContext.id)]);
+  const written = await poll('gamma price_gross after a value write', () => grossIn(gamma, defaultContext.id), (value) => value === expected);
+  check(`event handler follows a value written outside a save (${net})`, written === expected, written);
+}
 
 const described = await command('describe-formulas', { record_id: alpha, context_id: context.id });
 check('describe-formulas evaluates and reports up to date', described.formulas?.[0]?.up_to_date === true, JSON.stringify(described.formulas?.[0]));

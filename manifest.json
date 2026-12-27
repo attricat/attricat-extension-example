@@ -323,7 +323,8 @@
       {
         "id": "recalculate-on-attribute-change",
         "event_types": [
-          "record.updated.v1"
+          "record.updated.v1",
+          "attribute_value.changed.v1"
         ],
         "handler": "handle-event"
       },
