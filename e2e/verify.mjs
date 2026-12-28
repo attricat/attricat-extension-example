@@ -680,8 +680,8 @@ attributes:
   });
 
   await step('explorer_action lists the revision formulas', async () => {
-    // Toolbar actions sit behind one host-owned button.
-    await page.getByRole('button', { name: 'Extension actions', exact: true }).click();
+    // They are items of the page's Actions menu.
+    await page.getByRole('button', { name: 'Actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Show formulas' }).click();
     await page.getByText(/price_gross = price_net \* \(1 \+ vat_rate\) · price_deposit = price_gross \* 0\.2/).waitFor({ timeout: 30_000 });
   });
