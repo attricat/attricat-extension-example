@@ -232,7 +232,10 @@ connector_jobs:
 
 The exporter reads `sku`, `title`, `description`, `price`, an `image` file and
 `variants` (a relationship to records with `sku`, `size` and `price`). Rows
-come from the job's publication channel; unpublishing a record withdraws it.
+come from the job's publication channel; unpublishing or deleting a record
+withdraws it. An edit only withdraws the record's approval, so the listing keeps
+its last approved version until the record is published again. To take such a
+listing down, unpublish or delete the record.
 
 ### Shared state in extension storage
 
@@ -334,8 +337,8 @@ blueprint with four export jobs, and publishes listings with variants and an
 image. It checks variants, staged image uploads, single-item and feed listings
 polled to completion, Allegro offer commands polled through deferral,
 rejections, the `export_mapping` panel and preview, throttling, a 5xx, an
-uncertain push reconciled by SKU, a single-record retry, withdrawal after
-unpublishing, and that no credential reaches the mock's query strings or, with
+uncertain push reconciled by SKU, a single-record retry, a listing kept
+live after an unapproved edit, withdrawal after unpublishing and deleting, and that no credential reaches the mock's query strings or, with
 `API_LOG`, the API log. The mock's inspection API at `http://127.0.0.1:9080`
 shows what it received (`/state`, `/requests`) and injects failures (`/fail`).
 `e2e/marketplace/tls/` is a test CA and certificate for `*.mock.test`, copied
